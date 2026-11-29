@@ -24,12 +24,14 @@ const timeEl = document.getElementById('time');
 const bombsLeftEl = document.getElementById('bombs-left');
 const recordEl = document.getElementById('record');
 const flagModeButton = document.getElementById('flag-mode');
+const soundButton = document.getElementById('sound-toggle');
 const rulesDialog = document.getElementById('rules-dialog');
 const openRulesButton = document.getElementById('open-rules');
 const closeRulesButton = document.getElementById('close-rules');
 
 // Stato
 let flagMode = false;
+let soundOn = loadSoundSetting();
 let timerId = null;
 let seconds = 0;
 
@@ -42,6 +44,36 @@ flagModeButton.addEventListener('click', function () {
     flagModeButton.classList.toggle('active', flagMode);
     flagModeButton.setAttribute('aria-pressed', flagMode);
 });
+
+// Pulsante audio: accende o spegne tutti i suoni (la scelta resta salvata nel browser)
+soundButton.addEventListener('click', function () {
+    soundOn = !soundOn;
+    try {
+        localStorage.setItem('campominato-sound', soundOn ? 'on' : 'off');
+    } catch (e) {
+        // se non si può salvare, la scelta vale solo per questa visita
+    }
+    updateSoundButton();
+    playClick();
+});
+
+function loadSoundSetting() {
+    try {
+        return localStorage.getItem('campominato-sound') !== 'off';
+    } catch (e) {
+        return true;
+    }
+}
+
+function updateSoundButton() {
+    soundButton.classList.toggle('on', soundOn);
+    soundButton.setAttribute('aria-pressed', soundOn);
+    soundButton.innerHTML = soundOn
+        ? '<i class="fa-solid fa-volume-high"></i>'
+        : '<i class="fa-solid fa-volume-xmark"></i>';
+}
+
+updateSoundButton();
 
 // Modale delle regole (il tag <dialog> gestisce da solo il tasto Esc)
 openRulesButton.addEventListener('click', function () {
@@ -145,6 +177,7 @@ function generateGrid(cellsNumber, cellsRow, bombsNumber) {
         if (arrayBombs.includes(index)) {
             square.classList.add('checked-bomb');
             square.innerHTML = BOMB_ICON;
+            playExplosion();
             endGame(false);
             return;
         }
@@ -154,6 +187,8 @@ function generateGrid(cellsNumber, cellsRow, bombsNumber) {
 
         if (count === squaresSafe) {
             endGame(true);
+        } else {
+            playClick();
         }
     }
 
@@ -193,6 +228,7 @@ function generateGrid(cellsNumber, cellsRow, bombsNumber) {
 
         let isRecord = false;
         if (hasWon) {
+            playWin();
             isRecord = saveRecord(seconds);
             showRecord();
         }
@@ -256,6 +292,109 @@ function revealBombs(grid) {
         bomb.classList.add('checked-bomb');
         bomb.innerHTML = BOMB_ICON;
     });
+}
+
+// Suono dell'esplosione: lo creo con la Web Audio API, quindi non serve nessun file audio
+let audioContext = null;
+
+// restituisco il contesto audio, oppure null se l'audio è spento o non disponibile
+function getAudioContext() {
+    if (!soundOn) return null;
+
+    // lo creo al primo uso (dopo un click, come richiedono i browser)
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+
+    audioContext = audioContext || new AudioCtx();
+    if (audioContext.state === 'suspended') audioContext.resume();
+    return audioContext;
+}
+
+// suono una nota breve che si spegne piano
+function playTone(frequency, startAt, duration, type, volume) {
+    const osc = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(frequency, startAt);
+    gain.gain.setValueAtTime(volume, startAt);
+    gain.gain.exponentialRampToValueAtTime(0.001, startAt + duration);
+    osc.connect(gain);
+    gain.connect(audioContext.destination);
+    osc.start(startAt);
+    osc.stop(startAt + duration);
+}
+
+// clic su una cella: un "blip" brevissimo
+function playClick() {
+    try {
+        if (!getAudioContext()) return;
+        const now = audioContext.currentTime;
+        playTone(520, now, 0.07, 'triangle', 0.25);
+        playTone(780, now + 0.03, 0.06, 'triangle', 0.15);
+    } catch (e) {
+        // senza audio il gioco continua
+    }
+}
+
+// vittoria: quattro note che salgono (Do, Mi, Sol, Do alto)
+function playWin() {
+    try {
+        if (!getAudioContext()) return;
+        const now = audioContext.currentTime;
+        [523, 659, 784, 1047].forEach(function (frequency, i) {
+            const duration = i === 3 ? 0.5 : 0.14;
+            playTone(frequency, now + i * 0.13, duration, 'square', 0.12);
+        });
+    } catch (e) {
+        // senza audio il gioco continua
+    }
+}
+
+function playExplosion() {
+    try {
+        if (!getAudioContext()) return;
+
+        const now = audioContext.currentTime;
+        const duration = 0.9;
+
+        // rumore bianco che si spegne piano
+        const buffer = audioContext.createBuffer(1, audioContext.sampleRate * duration, audioContext.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < data.length; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 2);
+        }
+        const noise = audioContext.createBufferSource();
+        noise.buffer = buffer;
+
+        // filtro che scende di frequenza: il suono diventa sempre più "cupo"
+        const filter = audioContext.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(2500, now);
+        filter.frequency.exponentialRampToValueAtTime(80, now + duration);
+
+        const noiseGain = audioContext.createGain();
+        noiseGain.gain.setValueAtTime(0.6, now);
+        noiseGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+        noise.connect(filter);
+        filter.connect(noiseGain);
+        noiseGain.connect(audioContext.destination);
+        noise.start(now);
+
+        // colpo grave all'inizio
+        const thump = audioContext.createOscillator();
+        const thumpGain = audioContext.createGain();
+        thump.frequency.setValueAtTime(120, now);
+        thump.frequency.exponentialRampToValueAtTime(30, now + 0.4);
+        thumpGain.gain.setValueAtTime(0.8, now);
+        thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+        thump.connect(thumpGain);
+        thumpGain.connect(audioContext.destination);
+        thump.start(now);
+        thump.stop(now + 0.4);
+    } catch (e) {
+        // se l'audio non è disponibile, il gioco continua senza suono
+    }
 }
 
 // Messaggio di vittoria o sconfitta

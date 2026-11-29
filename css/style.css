@@ -389,6 +389,11 @@ main > .board {
     color: var(--bg);
 }
 
+/* pulsante audio: azzurro quando i suoni sono accesi */
+.sound-button.on {
+    color: var(--accent);
+}
+
 .flag-button:focus-visible {
     outline: 3px solid var(--accent);
     outline-offset: 2px;
