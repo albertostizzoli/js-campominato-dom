@@ -1,153 +1,340 @@
-//creo una funzione per fare una nuova partita
+// Costanti
+const LEVELS = {
+    Principiante: { cellsNumber: 36, cellsRow: 6, bombs: 4 },
+    Facile: { cellsNumber: 49, cellsRow: 7, bombs: 7 },
+    Media: { cellsNumber: 81, cellsRow: 9, bombs: 12 },
+    Difficile: { cellsNumber: 121, cellsRow: 11, bombs: 20 },
+    Esperto: { cellsNumber: 169, cellsRow: 13, bombs: 32 },
+    Maestro: { cellsNumber: 225, cellsRow: 15, bombs: 48 }
+};
+const BOMB_ICON = '<i class="fa-solid fa-bomb fa-shake"></i>';
+const FLAG_ICON = '<i class="fa-solid fa-flag"></i>';
+
+// Elementi della pagina
+const container = document.querySelector('.container');
+const board = document.querySelector('.board');
+const stats = document.querySelector('.stats');
+const button = document.getElementById('play');
+const difficulty = document.getElementById('difficulty');
+const boxMessage = document.getElementById('box-message');
+const messageText = document.getElementById('message-text');
+const closeButton = document.getElementById('close-message');
+const scoreEl = document.getElementById('score');
+const timeEl = document.getElementById('time');
+const bombsLeftEl = document.getElementById('bombs-left');
+const recordEl = document.getElementById('record');
+const flagModeButton = document.getElementById('flag-mode');
+const rulesDialog = document.getElementById('rules-dialog');
+const openRulesButton = document.getElementById('open-rules');
+const closeRulesButton = document.getElementById('close-rules');
+
+// Stato
+let flagMode = false;
+let timerId = null;
+let seconds = 0;
+
+// Eventi
+button.addEventListener('click', createNewGame);
+closeButton.addEventListener('click', hideMessage);
+difficulty.addEventListener('change', showRecord);
+flagModeButton.addEventListener('click', function () {
+    flagMode = !flagMode;
+    flagModeButton.classList.toggle('active', flagMode);
+    flagModeButton.setAttribute('aria-pressed', flagMode);
+});
+
+// Modale delle regole (il tag <dialog> gestisce da solo il tasto Esc)
+openRulesButton.addEventListener('click', function () {
+    rulesDialog.showModal();
+});
+closeRulesButton.addEventListener('click', function () {
+    rulesDialog.close();
+});
+// click sullo sfondo scuro fuori dal modale
+rulesDialog.addEventListener('click', function (event) {
+    if (event.target === rulesDialog) rulesDialog.close();
+});
+
+removeOldRecords();
+showRecord();
+
+// creo una funzione per fare una nuova partita
 function createNewGame() {
-    let cellsNumber;
-    let cellsRow;
+    const { cellsNumber, cellsRow, bombs } = LEVELS[difficulty.value];
 
-    let arrayBombs = [];
+    // alla prima partita mostro statistiche e griglia
+    stats.hidden = false;
+    board.hidden = false;
 
-    if (difficulty.value == 'Facile') {
-        cellsNumber = 100;
-        cellsRow = 10;
-    }
-    else if (difficulty.value == 'Media') {
-        cellsNumber = 81;
-        cellsRow = 9;
-    }
-    else {
-        cellsNumber = 49;
-        cellsRow = 7;
-    }
-
-    arrayBombs = createBombsArray(1, cellsNumber);
-    generateGrid(arrayBombs, cellsNumber, cellsRow);
+    hideMessage();
+    stopTimer();
+    resetTimer();
+    scoreEl.innerText = 0;
+    bombsLeftEl.innerText = bombs;
+    showRecord();
+    generateGrid(cellsNumber, cellsRow, bombs);
 }
 
 // creo una funzione per generare la griglia dinamica
-function generateGrid(arrayBombs, cellsNumber, cellsRow) {
-
-    // se è già presente un contenitore lo cancello
-    container.innerHTML = "";
+function generateGrid(cellsNumber, cellsRow, bombsNumber) {
+    // se è già presente una griglia la cancello
+    container.innerHTML = '';
     const grid = document.createElement('div');
     grid.classList.add('grid');
-    let count = 0;
-    let square_save = cellsNumber - arrayBombs.length;
+    // il CSS usa questo valore per adattare numeri e spazi alla dimensione delle celle
+    grid.style.setProperty('--row', cellsRow);
 
-    // creo un array per le celle dove è presente la bomba
-    const totalBombs = document.getElementsByName('bomb');
+    const cells = [];
+    let arrayBombs = [];        // le bombe vengono create al primo click
+    let count = 0;              // celle sicure scoperte
+    let flags = 0;
+    let started = false;
+    const squaresSafe = cellsNumber - bombsNumber;
+
     for (let i = 1; i <= cellsNumber; i++) {
-        const square = generateSquare(i, cellsRow, arrayBombs);
-
-        //aggiungo alla griglia ogni singolo quadrato generato
+        const square = generateSquare(i, cellsRow);
+        cells.push(square);
         grid.appendChild(square);
+    }
 
-        square.addEventListener('click', function () {
-            this.classList.add('checked');
+    // un solo listener sulla griglia per i click sinistri
+    grid.addEventListener('click', function (event) {
+        const square = event.target.closest('.square');
+        if (!square) return;
 
-            //controllo se il numero della cella è presente nell'array delle bombe
-            if (arrayBombs.includes(parseInt(this.innerText))) {
-                this.classList.add('checked-bomb');
-                this.innerHTML = `<i class="fa-solid fa-bomb fa-shake"></i>`;
+        if (flagMode) {
+            toggleFlag(square);
+        } else {
+            openSquare(square);
+        }
+    });
 
-                // blocco eventi per le altre celle nella griglia
-                grid.classList.add('event-none');
-                const box = createAlertMessage(count, square_save);
-                box_message.appendChild(box);
-                box.addEventListener('click', function () {
-                    box_message.style.display = 'none';
-                    revealBombs(totalBombs);
-                })
+    // click destro: metto o tolgo la bandierina
+    grid.addEventListener('contextmenu', function (event) {
+        event.preventDefault();
+        const square = event.target.closest('.square');
+        if (square) toggleFlag(square);
+    });
+
+    function toggleFlag(square) {
+        if (square.classList.contains('checked')) return;
+
+        const hasFlag = square.classList.toggle('flagged');
+        square.innerHTML = hasFlag ? FLAG_ICON : '';
+        flags += hasFlag ? 1 : -1;
+        bombsLeftEl.innerText = bombsNumber - flags;
+    }
+
+    function openSquare(square) {
+        // ignoro le celle già aperte o con la bandierina
+        if (square.classList.contains('checked') || square.classList.contains('flagged')) return;
+
+        const index = Number(square.dataset.index);
+
+        // al primo click creo le bombe lontano dalla cella scelta e parte il timer
+        if (!started) {
+            started = true;
+            const safeZone = [index, ...getNeighbors(index, cellsNumber, cellsRow)];
+            arrayBombs = createBombsArray(1, cellsNumber, bombsNumber, safeZone);
+            arrayBombs.forEach(function (n) {
+                cells[n - 1].dataset.bomb = 'true';
+            });
+            startTimer();
+        }
+
+        if (arrayBombs.includes(index)) {
+            square.classList.add('checked-bomb');
+            square.innerHTML = BOMB_ICON;
+            endGame(false);
+            return;
+        }
+
+        count += revealSafeSquares(index);
+        scoreEl.innerText = count;
+
+        if (count === squaresSafe) {
+            endGame(true);
+        }
+    }
+
+    // scopro la cella e, se non ha bombe vicine, anche le celle attorno (a catena)
+    function revealSafeSquares(startIndex) {
+        const stack = [startIndex];
+        let revealed = 0;
+
+        while (stack.length > 0) {
+            const index = stack.pop();
+            const square = cells[index - 1];
+
+            if (square.classList.contains('checked') || square.classList.contains('flagged')) continue;
+
+            square.classList.add('checked');
+            revealed++;
+
+            const neighbors = getNeighbors(index, cellsNumber, cellsRow);
+            const nearBombs = neighbors.filter(function (n) {
+                return arrayBombs.includes(n);
+            }).length;
+
+            if (nearBombs > 0) {
+                square.innerText = nearBombs;
+                square.classList.add('n' + nearBombs);
+            } else {
+                stack.push(...neighbors);
             }
-            else {
-                count++;
-            }
-            if (count == square_save){
-                const box = createAlertMessage(count, square_save);
-                box_message.appendChild(box);
-                box.addEventListener('click', function(){
-                    box_message.style.display = 'none';
-                });
-                grid.classList.add('event-none');
-            }
-        });
+        }
+        return revealed;
+    }
+
+    function endGame(hasWon) {
+        stopTimer();
+        grid.classList.add('event-none');
+        revealBombs(grid);
+
+        let isRecord = false;
+        if (hasWon) {
+            isRecord = saveRecord(seconds);
+            showRecord();
+        }
+        showMessage(hasWon, count, seconds, isRecord);
     }
 
     // aggiungo al container la griglia generata
     container.appendChild(grid);
 }
 
-// creo un array di numeri casuali
-function createBombsArray(min, max){
-    let i = 0;
-    let arrayBombs = [];
+// creo un array di numeri casuali univoci, escludendo quelli indicati
+function createBombsArray(min, max, bombsNumber, excluded = []) {
+    const arrayBombs = [];
 
-    while(i < 16){
-        let number = Math.floor(Math.random() * (max - min + 1) + min);
+    while (arrayBombs.length < bombsNumber) {
+        const number = Math.floor(Math.random() * (max - min + 1) + min);
 
-        //aggiungo numeri univoci
-        if(!(arrayBombs.includes(number))){
+        if (!arrayBombs.includes(number) && !excluded.includes(number)) {
             arrayBombs.push(number);
-            i++;
         }
     }
     return arrayBombs;
 }
 
 // creo una funzione per fare il singolo quadrato
-function generateSquare(num, cellsRow, arrayBombs){
+function generateSquare(num, cellsRow) {
     const element = document.createElement('div');
     element.classList.add('square');
+    element.dataset.index = num;
 
-    //calcolo dinamico in base al numero di celle
-    let square_length = `calc(100% / ${cellsRow})`;
-
-    //assegno al singolo quadrato una dimensione in base al numero di celle per riga
-    element.style.width = square_length;
-    element.style.height = square_length;
-    element.innerText = num;
-
-    // assegno alla cella il nome mine se il numero è presente nell'array delle bombe
-    for(let i = 0; i< arrayBombs.length; i++){
-        if(element.innerText == arrayBombs[i]){
-            element.setAttribute('name', 'bomb');
-        }
-    }
+    // la larghezza dipende dal numero di celle per riga, l'altezza segue con aspect-ratio (CSS)
+    element.style.width = `calc(100% / ${cellsRow})`;
     return element;
 }
 
-// creo una funzione per dare il messaggio di vittoria o sconfitta
-function createAlertMessage(count, square_save){
-    let box_message = document.getElementById('box-message');
-    box_message.style.display = 'block';
-    const box = document.createElement('span');
-    box.classList.add('btn-close');
-    box.innerText = 'X';
-    if(count < square_save){
-        box_message.innerHTML = `Hai perso! Hai totalizzato ${count} punti`;
-    } else{
-        box_message.innerHTML = `Hai vinto! Hai totalizzato ${count} punti`;
-        box_message.style.backgroundColor = 'green';
+// restituisco i numeri delle celle attorno a quella indicata (max 8)
+function getNeighbors(num, cellsNumber, cellsRow) {
+    const row = Math.floor((num - 1) / cellsRow);
+    const col = (num - 1) % cellsRow;
+    const rows = cellsNumber / cellsRow;
+    const neighbors = [];
+
+    for (let r = row - 1; r <= row + 1; r++) {
+        for (let c = col - 1; c <= col + 1; c++) {
+            const isSelf = r === row && c === col;
+            const isInside = r >= 0 && r < rows && c >= 0 && c < cellsRow;
+
+            if (isInside && !isSelf) {
+                neighbors.push(r * cellsRow + c + 1);
+            }
+        }
     }
-    return box;
+    return neighbors;
 }
 
 // creo una funzione per rivelare le celle bomba
-function revealBombs(totalBombs){
-    for(let i = 0; i < totalBombs.length; i++){
-        totalBombs[i].classList.add('checked-bomb');
-        totalBombs[i].innerHTML = `<i class="fa-solid fa-bomb fa-shake"></i>`;
+function revealBombs(grid) {
+    const bombs = grid.querySelectorAll('[data-bomb]');
+    bombs.forEach(function (bomb) {
+        bomb.classList.remove('flagged');
+        bomb.classList.add('checked-bomb');
+        bomb.innerHTML = BOMB_ICON;
+    });
+}
+
+// Messaggio di vittoria o sconfitta
+function showMessage(hasWon, count, time, isRecord) {
+    if (hasWon) {
+        messageText.innerText = `Hai vinto in ${time} secondi!` + (isRecord ? ' Nuovo record!' : '');
+    } else {
+        messageText.innerText = `Hai perso! Hai totalizzato ${count} punti`;
+    }
+    boxMessage.classList.toggle('win', hasWon);
+    boxMessage.style.display = 'flex';
+}
+
+function hideMessage() {
+    boxMessage.style.display = 'none';
+    boxMessage.classList.remove('win');
+}
+
+// Timer
+function startTimer() {
+    stopTimer();
+    seconds = 0;
+    timeEl.innerText = 0;
+    timerId = setInterval(function () {
+        seconds++;
+        timeEl.innerText = seconds;
+    }, 1000);
+}
+
+function stopTimer() {
+    clearInterval(timerId);
+    timerId = null;
+}
+
+function resetTimer() {
+    seconds = 0;
+    timeEl.innerText = 0;
+}
+
+// Record: il miglior tempo di vittoria per ogni livello (salvato nel browser)
+// "v2": i livelli sono stati ridisegnati (celle e bombe), quindi i vecchi tempi non valgono più
+function recordKey() {
+    return 'campominato-record-v2-' + difficulty.value;
+}
+
+// cancello i vecchi record del primo schema, se presenti
+function removeOldRecords() {
+    try {
+        Object.keys(LEVELS).forEach(function (level) {
+            localStorage.removeItem('campominato-record-' + level);
+        });
+    } catch (e) {
+        // localStorage non disponibile: niente da pulire
     }
 }
 
-// Variabili
+function getRecord() {
+    try {
+        const value = localStorage.getItem(recordKey());
+        return value === null ? null : Number(value);
+    } catch (e) {
+        return null;
+    }
+}
 
-let container = document.querySelector('.container');
-let button = document.getElementById('play');
-let difficulty = document.getElementById('difficulty');
-let box_message = document.getElementById('box-message');
+// salvo il tempo se è il migliore e dico se è un nuovo record
+function saveRecord(time) {
+    const best = getRecord();
+    if (best !== null && best <= time) return false;
 
-//Bottone
-button.addEventListener('click', function(){
+    try {
+        localStorage.setItem(recordKey(), time);
+    } catch (e) {
+        return false;
+    }
+    return true;
+}
 
-    createNewGame();
-});
-
+function showRecord() {
+    const best = getRecord();
+    recordEl.innerText = best === null ? '-' : best + 's';
+}

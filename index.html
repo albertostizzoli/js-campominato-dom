@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="it">
 
 <head>
     <meta charset="UTF-8">
@@ -7,6 +7,9 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet"
     integrity="sha384-T3c6CoIi6uLrA9TneNEoa7RxnatzjcDSCmG1MXxSR1GAsXEV/Dwwykc2MPK8M2HN" crossorigin="anonymous">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Righteous&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/style.css">
     <title>Campo Minato</title>
 </head>
@@ -14,28 +17,69 @@
 <body>
     <header>
         <div class="header-left">
-            <h1>Campo Minato</h1>
+            <h1><i class="fa-solid fa-bomb"></i>Campo Minato</h1>
         </div>
         <div class="header-right">
             <div class="select-difficulty">
                 <label for="difficulty" id="label-difficulty">Seleziona un livello</label>
                 <select name="difficulty" id="difficulty">
+                    <option value="Principiante" selected>Principiante</option>
                     <option value="Facile">Facile</option>
                     <option value="Media">Media</option>
-                    <option value="Difficilie">Difficile</option>
+                    <option value="Difficile">Difficile</option>
+                    <option value="Esperto">Esperto</option>
+                    <option value="Maestro">Maestro</option>
                 </select>
             </div>
             <button id="play" class="play-button">Play</button>
+            <button id="open-rules" class="rules-button">Regole</button>
         </div>
     </header>
     <main>
-        <div id="box-message">
-
+        <!-- sfondo decorativo in pixel art: bombe e bandierine, più due strati di skyline -->
+        <div class="bg-bombs" aria-hidden="true"></div>
+        <div class="bg-far" aria-hidden="true"></div>
+        <div class="bg-near" aria-hidden="true"></div>
+        <!-- statistiche e griglia restano nascosti finché non si preme Play -->
+        <div class="stats" hidden>
+            <div class="stat"><span class="stat-label">Punti</span><span id="score">0</span></div>
+            <div class="stat"><span class="stat-label">Tempo</span><span id="time">0</span></div>
+            <div class="stat"><span class="stat-label">Bombe</span><span id="bombs-left">0</span></div>
+            <div class="stat"><span class="stat-label">Record</span><span id="record">-</span></div>
+            <button id="flag-mode" class="flag-button" aria-pressed="false" title="Attiva per mettere le bandierine con il tocco">
+                <i class="fa-solid fa-flag"></i>
+            </button>
         </div>
-        <div class="container">
+        <!-- il messaggio sta nel riquadro della griglia, così si centra su di essa -->
+        <div class="board" hidden>
+            <div id="box-message">
+                <span id="message-text"></span>
+                <button id="close-message" class="btn-close" aria-label="Chiudi messaggio">&times;</button>
+            </div>
+            <div class="container">
 
+            </div>
         </div>
     </main>
+    <dialog id="rules-dialog" aria-labelledby="rules-title">
+        <div class="rules-header">
+            <h2 id="rules-title">Regole del gioco</h2>
+            <button id="close-rules" class="btn-close" aria-label="Chiudi regole">&times;</button>
+        </div>
+        <ul class="rules-list">
+            <li><strong>Obiettivo:</strong> scopri tutte le celle senza bombe. Il numero di bombe nascoste dipende dal livello e lo vedi nel box Bombe.</li>
+            <li><strong>Livelli:</strong>
+                Principiante (6×6, 4 bombe), Facile (7×7, 7), Media (9×9, 12), Difficile (11×11, 20), Esperto (13×13, 32) e Maestro (15×15, 48).
+                Salendo di livello la griglia diventa più grande e le bombe aumentano più in fretta delle celle, quindi sono sempre più fitte. Il record è separato per ogni livello.</li>
+            <li><strong>Come si gioca:</strong> clicca una cella per scoprirla. Se è una bomba, hai perso.</li>
+            <li><strong>I numeri:</strong> una cella sicura mostra quante bombe ci sono nelle 8 celle attorno a lei.</li>
+            <li><strong>Apertura a catena:</strong> se una cella non ha bombe vicine, si aprono da sole anche quelle attorno.</li>
+            <li><strong>Prima mossa:</strong> il primo click è sempre sicuro e apre subito un'area, perché anche le celle attorno sono libere da bombe.</li>
+            <li><strong>Schermi piccoli:</strong> la griglia si adatta alla larghezza dello schermo. Solo su telefoni molto stretti, nei livelli più grandi, può essere più larga: in quel caso scorrila lateralmente con il dito.</li>
+            <li><strong>Bandierine:</strong> usa il click destro per segnare una cella sospetta. Su telefono attiva il pulsante con la bandierina e tocca la cella. Una cella con la bandierina non si apre finché non la togli: se ne lasci una su una cella sicura, non potrai vincere.</li>
+            <li><strong>Punti e tempo:</strong> ogni cella sicura vale 1 punto. Il cronometro parte al primo click e si ferma a fine partita. Se vinci, il tuo tempo viene confrontato con il record del livello.</li>
+        </ul>
+    </dialog>
     <script src="js/script.js"></script>
 </body>
 
